@@ -233,28 +233,34 @@ export function drawAtlas(ctx, state, W, H, t) {
   void t;
 }
 
-export function drawStatus(ctx, state, H) {
-  const x = 22, y = H - 104;
-  panel(ctx, x, y, 372, 84);
+export function drawStatus(ctx, state, H, weatherLabel = '☀ Clear', soundOn = true) {
+  // Taller than it was: the weather/sound line sits above the stamina
+  // bar, clear of the centred controls ribbon that overlaps the
+  // panel's bottom-right corner.
+  const x = 22, y = H - 128;
+  panel(ctx, x, y, 372, 108);
   ctx.textAlign = 'left';
   ctx.fillStyle = INK;
   ctx.font = '700 16px Georgia, serif';
   ctx.fillText(`◆ Lantern-shards  ${state.shards} / 3`, x + 20, y + 30);
   ctx.fillText(state.riding ? '🐴 Riding the cart' : '🥾 On foot', x + 216, y + 30);
+  ctx.fillStyle = GOLD;
+  ctx.font = '700 15px Georgia, serif';
+  ctx.fillText(`${weatherLabel}   ·   ${soundOn ? '🔊 sound on' : '🔇 muted'}`, x + 20, y + 56);
   // Stamina bar.
   ctx.fillStyle = 'rgba(255,246,221,0.22)';
-  roundRect(ctx, x + 20, y + 44, 332, 13, 7); ctx.fill();
+  roundRect(ctx, x + 20, y + 68, 332, 13, 7); ctx.fill();
   ctx.fillStyle = state.stamina > 0.25 ? '#8fce62' : '#e86a4a';
-  roundRect(ctx, x + 20, y + 44, 332 * Math.max(0, Math.min(1, state.stamina)), 13, 7); ctx.fill();
+  roundRect(ctx, x + 20, y + 68, 332 * Math.max(0, Math.min(1, state.stamina)), 13, 7); ctx.fill();
   ctx.fillStyle = 'rgba(255,246,221,0.85)';
   ctx.font = '14px Georgia, serif';
-  ctx.fillText('stamina', x + 20, y + 76);
+  ctx.fillText('stamina', x + 20, y + 100);
 }
 
 export function drawControls(ctx, W, H, prompt) {
   ctx.textAlign = 'center';
   ctx.font = '16px Georgia, serif';
-  const text = 'WASD / arrows walk · Shift sprint · E talk / ride · M atlas · click ground to travel · wheel zoom';
+  const text = 'WASD walk · Shift sprint · E talk / ride · M atlas · T weather · N sound · click to travel · wheel zoom';
   const w = ctx.measureText(text).width + 40;
   panel(ctx, (W - w) / 2, H - 46, w, 34, 17);
   ctx.fillStyle = 'rgba(255,246,221,0.92)';

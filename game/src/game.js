@@ -2,10 +2,13 @@
 // An open-world crossing in one island: walk or ride from Lantern Harbour
 // to the dark lighthouse, gathering the Beacon's fallen shards on the way.
 // WASD/arrows or click-to-travel, Shift to sprint, E to talk and ride,
-// M for the parchment atlas, wheel to zoom. No network, no assets —
-// every tree, boat and banner is drawn by the code in src/.
+// M for the parchment atlas, wheel to zoom, T to call the next weather
+// front, N to hush the island. No network, no assets — every tree, boat
+// and banner is drawn by the code in src/, and the wind, rain, surf,
+// birdsong and crickets are synthesised live in atmosphere.js.
 
-import { WORLD, LANDMARKS, NPCS, SHARDS, buildProps, isSea, riverDist, landmark } from './world-data.js';
+import { WORLD, LANDMARKS, NPCS, SHARDS, buildProps, isSea, riverDist, landmark, shoreX } from './world-data.js';
+import { Weather, Ambience, drawSky, drawWeatherFx, drawLanternGlow } from './atmosphere.js';
 import { drawSea, drawLand, drawProps, drawLandmarks, drawRoute } from './render-world.js';
 import { drawTraveller, drawCart, drawShard, drawAmbient, drawClouds } from './render-actors.js';
 import {
@@ -53,6 +56,9 @@ function freshState() {
 let S = freshState();
 const keys = new Set();
 let audio = null;
+const weather = new Weather();
+const ambience = new Ambience();
+let ambienceClock = 0;
 
 function chime(notes) {
   try {
@@ -157,6 +163,18 @@ function interact() {
 function update(dt, t) {
   S.elapsed += dt;
   const p = S.player;
+  weather.update(dt);
+  // The soundscape follows the sky and the shoreline: surf swells as you
+  // near the coast, rain hisses with the front, crickets take the night.
+  ambienceClock -= dt;
+  if (ambienceClock <= 0) {
+    ambienceClock = 0.25;
+    const coast = Math.max(0, Math.min(1, 1 - (p.x - shoreX(p.y)) / 950));
+    ambience.update(0.25, {
+      rain: weather.blend.rain, wind: weather.blend.wind,
+      night: dayCycle().night, sea: coast,
+    });
+  }
   let dx = 0, dy = 0;
   if (keys.has('a') || keys.has('arrowleft')) dx -= 1;
   if (keys.has('d') || keys.has('arrowright')) dx += 1;
@@ -250,10 +268,27 @@ function update(dt, t) {
   void t;
 }
 
+// A five-minute day with named hours: long bright morning, a golden
+// dusk around 2:42, true night with stars and lamplight, then a rose
+// dawn before the island wakes again. `golden` peaks at both hinges.
+function smoothstep(a, b, x) {
+  const u = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return u * u * (3 - 2 * u);
+}
+function dayCycle() {
+  if (S.duskOverride !== null) {
+    return { night: S.duskOverride, golden: S.duskOverride * 0.75 };
+  }
+  const p = S.elapsed % 300;
+  const bump = (centre, width) =>
+    Math.max(0, 1 - Math.abs(p - centre) / width) ** 1.5;
+  const golden = Math.min(1, bump(162, 30) + bump(258, 30));
+  const night = smoothstep(170, 198, p) * (1 - smoothstep(230, 262, p));
+  return { night, golden };
+}
 function duskAmount() {
-  if (S.duskOverride !== null) return S.duskOverride;
-  const phase = (S.elapsed % 300) / 300;           // a five-minute day
-  return Math.max(0, Math.sin((phase - 0.62) * Math.PI * 2)) * 0.85;
+  const c = dayCycle();
+  return Math.max(c.night, c.golden * 0.8);
 }
 
 function draw(t) {
@@ -272,8 +307,9 @@ function draw(t) {
     ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(S.travel.x, S.travel.y, 16 + Math.sin(t * 5) * 4, 0, Math.PI * 2); ctx.stroke();
   }
+  const cycle = dayCycle();
   S.shardsLeft.forEach((s, i) => { if (!s.taken) drawShard(ctx, s, t, i); });
-  drawProps(ctx, cam, props, t);
+  drawProps(ctx, cam, props, t, cycle.night);
   drawLandmarks(ctx, cam, t, S.beaconLit);
   for (const d of S.dust) {
     ctx.fillStyle = `rgba(222,196,147,${(d.life * 0.5).toFixed(3)})`;
@@ -282,20 +318,53 @@ function draw(t) {
   drawCart(ctx, S.cart, t, S.riding ? S.player : null);
   for (const n of S.npcs) drawTraveller(ctx, n, t);
   if (!S.riding) drawTraveller(ctx, S.player, t);
-  drawClouds(ctx, cam, t);
+  drawClouds(ctx, cam, t, weather.blend.rain);
   drawAmbient(ctx, cam, t, duskAmount());
 
-  // Dusk wash and a soft vignette to seat the scene.
+  // Sky and light, in screen space: stars and moon first, then the
+  // golden hinge of dawn/dusk, the deep blue of night, and finally
+  // whatever weather is falling through it all.
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const dusk = duskAmount();
-  if (dusk > 0.02) {
+  if (cycle.golden > 0.02) {
+    const sun = ctx.createRadialGradient(W * 0.14, H * 0.3, 20, W * 0.14, H * 0.3, H * 0.85);
+    sun.addColorStop(0, `rgba(255,166,88,${(cycle.golden * 0.34).toFixed(3)})`);
+    sun.addColorStop(1, 'rgba(255,166,88,0)');
+    ctx.fillStyle = sun;
+    ctx.fillRect(0, 0, W, H);
     const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, `rgba(38,44,96,${(dusk * 0.42).toFixed(3)})`);
-    g.addColorStop(0.72, `rgba(214,110,60,${(dusk * 0.2).toFixed(3)})`);
-    g.addColorStop(1, `rgba(20,26,64,${(dusk * 0.4).toFixed(3)})`);
+    g.addColorStop(0, `rgba(74,64,128,${(cycle.golden * 0.22).toFixed(3)})`);
+    g.addColorStop(0.7, `rgba(224,116,62,${(cycle.golden * 0.16).toFixed(3)})`);
+    g.addColorStop(1, `rgba(46,40,92,${(cycle.golden * 0.2).toFixed(3)})`);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
   }
+  if (cycle.night > 0.02) {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, `rgba(14,22,62,${(cycle.night * 0.4).toFixed(3)})`);
+    g.addColorStop(1, `rgba(10,18,48,${(cycle.night * 0.34).toFixed(3)})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    // Lamplight reads through the dark: one more pass of window-glow
+    // would double-draw, so instead the traveller's own lantern pool
+    // is warmed here in screen space around the camera's focus.
+    const px = (S.player.x - cam.x) * S.zoom;
+    const py = (S.player.y - cam.y) * S.zoom;
+    const pool = ctx.createRadialGradient(px, py - 30, 10, px, py - 30, 240);
+    pool.addColorStop(0, `rgba(255,196,92,${(cycle.night * 0.16).toFixed(3)})`);
+    pool.addColorStop(1, 'rgba(255,196,92,0)');
+    ctx.fillStyle = pool;
+    ctx.fillRect(0, 0, W, H);
+  }
+  // Stars and moon shine through the wash too, not under it.
+  drawSky(ctx, W, H, t, cycle.night, weather.blend.rain);
+  // Village lanterns are lit *through* the night wash, not under it,
+  // so they genuinely glow against the dark instead of being dimmed.
+  if (cycle.night > 0.08) {
+    ctx.setTransform(S.zoom, 0, 0, S.zoom, -cam.x * S.zoom, -cam.y * S.zoom);
+    drawLanternGlow(ctx, props.houses, cam, t, cycle.night);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  drawWeatherFx(ctx, W, H, t, weather.blend);
   const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, H * 0.95);
   v.addColorStop(0, 'rgba(0,0,0,0)');
   v.addColorStop(1, 'rgba(8,24,32,0.34)');
@@ -305,7 +374,7 @@ function draw(t) {
   drawQuestCard(ctx, QUESTS[S.stage], S);
   drawCompass(ctx, S.player, S.objective, W);
   drawMinimap(ctx, S, W);
-  drawStatus(ctx, S, H);
+  drawStatus(ctx, S, H, weather.label, ambience.on);
   drawControls(ctx, W, H, S.atlas ? null : S.prompt);
   drawBanner(ctx, S.banner, W);
   drawDialogue(ctx, S.talk, W, H);
@@ -317,8 +386,11 @@ function draw(t) {
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+  ambience.unlock(); // first gesture wakes the soundscape (autoplay rules)
   if (k === 'e') interact();
   else if (k === 'm') S.atlas = !S.atlas;
+  else if (k === 't') weather.cycle();
+  else if (k === 'n') ambience.toggle();
   else if (k === 'escape') { S.atlas = false; S.talk = null; }
   else if (k === 'r' && S.victory) S = freshState();
   else if (k === 'shift') keys.add('shift');
@@ -326,6 +398,7 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 canvas.addEventListener('pointerdown', (e) => {
+  ambience.unlock();
   if (S.talk) { S.talk = null; return; }
   if (S.atlas) { S.atlas = false; return; }
   const rect = canvas.getBoundingClientRect();
@@ -344,6 +417,12 @@ canvas.addEventListener('wheel', (e) => {
 // ---- Staged scenes for the entry screenshots (?shot=cover|atlas|pinewood|ride).
 // Each is the real game, posed: same world, same HUD, a traveller mid-journey.
 function stageShot(name) {
+  // Each staged scene also poses the weather: harbour rain for the cover,
+  // pinewood fog, and a clear dusk for the ride so lanterns and the first
+  // stars carry that frame.
+  if (name === 'cover') weather.force('rain');
+  else if (name === 'pinewood') weather.force('fog');
+  else weather.force('clear');
   if (name === 'cover') {
     S.stage = 1; S.shards = 1;
     S.shardsLeft[0].taken = true;
@@ -374,6 +453,15 @@ function stageShot(name) {
     S.duskOverride = 0.85;
     S.banner = { title: 'Sunspire Keep', sub: 'A hilltop keep watching the eastern dunes.', t: 1.1, ttl: 9 };
     S.discovered = new Set(['harbour', 'village', 'pinewood', 'bridge', 'windmill']);
+  } else if (name === 'village') {
+    // Not an entry screenshot — a posed Bramblewick night for checking
+    // lamplight, lit windows, stars and the moon in one frame.
+    S.stage = 1; S.shards = 1;
+    Object.assign(S.player, { x: 1180, y: 1720, face: 1, heading: 0.6, moving: true, walk: 1.4 });
+    S.camX = 1180; S.camY = 1650; S.zoom = 0.96;
+    S.duskOverride = 0.92;
+    S.banner = { title: 'Bramblewick', sub: 'A market village of crooked roofs and warm windows.', t: 1.1, ttl: 9 };
+    S.discovered = new Set(['harbour', 'village']);
   }
   S.objective = objectiveFor();
 }

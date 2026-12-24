@@ -183,9 +183,9 @@ export function drawRoute(ctx, from, to, t) {
   ctx.restore();
 }
 
-export function drawProps(ctx, cam, props, t) {
+export function drawProps(ctx, cam, props, t, night = 0) {
   const sorted = [];
-  for (const h of props.houses) if (near(cam, h.x, h.y, 260)) sorted.push([h.y, () => drawHouse(ctx, h)]);
+  for (const h of props.houses) if (near(cam, h.x, h.y, 260)) sorted.push([h.y, () => drawHouse(ctx, h, night)]);
   for (const p of props.pines) if (near(cam, p.x, p.y, 120)) sorted.push([p.y, () => drawPine(ctx, p)]);
   for (const o of props.oaks) if (near(cam, o.x, o.y, 140)) sorted.push([o.y, () => drawOak(ctx, o, t)]);
   for (const r of props.rocks) if (near(cam, r.x, r.y, 90)) sorted.push([r.y, () => drawRock(ctx, r)]);
@@ -259,7 +259,7 @@ function drawCactus(ctx, c) {
   ctx.fillStyle = '#f2a7c3';
   ctx.beginPath(); ctx.arc(c.x, c.y - 54 * c.s, 5 * c.s, 0, TAU); ctx.fill();
 }
-function drawHouse(ctx, h) {
+function drawHouse(ctx, h, night = 0) {
   shadow(ctx, h.x + 10, h.y + h.h / 2, h.w * 0.62, 13);
   ctx.fillStyle = '#f3e6cf';
   roundRect(ctx, h.x - h.w / 2, h.y - h.h / 2, h.w, h.h, 5); ctx.fill();
@@ -277,9 +277,27 @@ function drawHouse(ctx, h) {
   ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#7a5230';
   roundRect(ctx, h.x - 8, h.y + h.h / 2 - 30, 16, 30, 7); ctx.fill();
-  ctx.fillStyle = h.lit ? '#ffd65a' : '#9fc6d4';
+  // Windows wake with the dark: by day they mirror the sky, at dusk the
+  // lit houses kindle first, and by full night every pane is warm —
+  // with a soft spill of light on the wall around each one.
+  const awake = Math.max(h.lit ? night : 0, Math.max(0, night - 0.35) / 0.65);
+  if (awake > 0.03) {
+    for (const wx of [h.x - h.w / 2 + 17, h.x + h.w / 2 - 17]) {
+      const spill = ctx.createRadialGradient(wx, h.y + 1, 2, wx, h.y + 1, 34);
+      spill.addColorStop(0, `rgba(255,205,92,${(0.42 * awake).toFixed(3)})`);
+      spill.addColorStop(1, 'rgba(255,205,92,0)');
+      ctx.fillStyle = spill;
+      ctx.beginPath(); ctx.arc(wx, h.y + 1, 34, 0, TAU); ctx.fill();
+    }
+  }
+  ctx.fillStyle = awake > 0.25 ? '#ffd65a' : h.lit && night > 0.1 ? '#f2c96b' : '#9fc6d4';
   roundRect(ctx, h.x - h.w / 2 + 10, h.y - 6, 14, 14, 3); ctx.fill();
   roundRect(ctx, h.x + h.w / 2 - 24, h.y - 6, 14, 14, 3); ctx.fill();
+  if (awake > 0.25) {
+    ctx.fillStyle = 'rgba(255,246,200,0.9)';
+    roundRect(ctx, h.x - h.w / 2 + 13, h.y - 3, 8, 8, 2); ctx.fill();
+    roundRect(ctx, h.x + h.w / 2 - 21, h.y - 3, 8, 8, 2); ctx.fill();
+  }
   ctx.strokeStyle = 'rgba(122,82,48,0.7)'; ctx.lineWidth = 2;
   ctx.strokeRect(h.x - h.w / 2 + 10, h.y - 6, 14, 14);
   ctx.strokeRect(h.x + h.w / 2 - 24, h.y - 6, 14, 14);

@@ -1,6 +1,9 @@
 // Saltmarsh Atlas entry program (Node 22, standard library only).
 // The game itself is the static site under game/ — an offline open-world
-// crossing drawn entirely on canvas. This program hands it in: it copies
+// crossing drawn entirely on canvas, with rolling weather fronts, a
+// starry night of lit village lanterns, and a WebAudio soundscape
+// synthesised from filtered noise (game/src/atmosphere.js). This
+// program hands it in: it copies
 // game/ and screenshots/ beside this file into the output directory
 // (/output in the grader, $MAKEFUN_OUTPUT_DIR locally) and writes the
 // dossier the judge reads, using the kit's vendored library unchanged.

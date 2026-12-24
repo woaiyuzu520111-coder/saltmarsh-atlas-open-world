@@ -263,9 +263,11 @@ export function drawShard(ctx, s, t, i) {
   ctx.beginPath(); ctx.ellipse(s.x, s.y + 4, 17, 6, 0, 0, TAU); ctx.fill();
 }
 
-// Gulls over the harbour, leaves on the wind, fireflies after dusk.
+// Gulls over the harbour by day; after dusk they roost and the fireflies
+// take over — more of them than before, each with a breathing halo so the
+// night meadows genuinely sparkle through the dark wash.
 export function drawAmbient(ctx, cam, t, dusk) {
-  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.strokeStyle = `rgba(255,255,255,${(0.9 * (1 - dusk * 0.85)).toFixed(3)})`;
   ctx.lineWidth = 2.6; ctx.lineCap = 'round';
   for (let i = 0; i < 9; i++) {
     const gx = cam.x + ((i * 419 + t * (26 + i * 3)) % (cam.w + 240)) - 120;
@@ -277,14 +279,20 @@ export function drawAmbient(ctx, cam, t, dusk) {
     ctx.quadraticCurveTo(gx + 4, gy - 5, gx + 13, gy + flap);
     ctx.stroke();
   }
-  for (let i = 0; i < 34; i++) {
+  for (let i = 0; i < 56; i++) {
     const lx = cam.x + ((i * 271 + t * 34) % (cam.w + 80)) - 40;
     const ly = cam.y + ((i * 167 + t * 21) % (cam.h + 80)) - 40;
-    if (dusk > 0.45) {
-      const tw = 0.45 + 0.55 * Math.abs(Math.sin(t * 2.2 + i * 2.4));
-      ctx.fillStyle = `rgba(255,232,140,${(0.75 * tw).toFixed(3)})`;
-      ctx.beginPath(); ctx.arc(lx, ly + Math.sin(t + i) * 9, 3, 0, TAU); ctx.fill();
-    } else {
+    if (dusk > 0.4) {
+      const tw = 0.35 + 0.65 * Math.abs(Math.sin(t * 2.2 + i * 2.4));
+      const fy = ly + Math.sin(t * 1.3 + i) * 11;
+      const halo = ctx.createRadialGradient(lx, fy, 1, lx, fy, 15);
+      halo.addColorStop(0, `rgba(255,232,140,${(0.55 * tw * dusk).toFixed(3)})`);
+      halo.addColorStop(1, 'rgba(255,232,140,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(lx, fy, 15, 0, TAU); ctx.fill();
+      ctx.fillStyle = `rgba(255,244,190,${Math.min(1, tw * dusk + 0.2).toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(lx, fy, 2.6, 0, TAU); ctx.fill();
+    } else if (i < 34) {
       ctx.fillStyle = i % 3 ? 'rgba(255,246,200,0.5)' : 'rgba(140,200,110,0.55)';
       ctx.save();
       ctx.translate(lx, ly);
@@ -295,16 +303,18 @@ export function drawAmbient(ctx, cam, t, dusk) {
   }
 }
 
-// Soft clouds and their shadows sliding over the island.
-export function drawClouds(ctx, cam, t) {
+// Soft clouds and their shadows sliding over the island. When a rain
+// front is in, the same clouds go slate-grey and heavy (`gloom` 0..1).
+export function drawClouds(ctx, cam, t, gloom = 0) {
   for (let i = 0; i < 7; i++) {
     const span = cam.w + 900;
     const x = cam.x - 450 + ((i * 613 + t * 17) % span);
     const y = cam.y + ((i * 229) % Math.max(1, cam.h)) - 60;
-    ctx.fillStyle = 'rgba(30,60,50,0.08)';
+    ctx.fillStyle = `rgba(30,60,50,${(0.08 + gloom * 0.1).toFixed(3)})`;
     cloudPuffs(ctx, x + 70, y + 120, 1.15);
-    ctx.fillStyle = 'rgba(255,255,255,0.2)';
-    cloudPuffs(ctx, x, y, 1);
+    const tone = Math.round(255 - gloom * 150);
+    ctx.fillStyle = `rgba(${tone},${tone + 4},${tone + 10},${(0.2 + gloom * 0.3).toFixed(3)})`;
+    cloudPuffs(ctx, x, y, 1 + gloom * 0.25);
   }
 }
 function cloudPuffs(ctx, x, y, s) {
